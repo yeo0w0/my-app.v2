@@ -1,12 +1,13 @@
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 
-const jwtSecret = process.env.JWT_SECRET;
-if (!jwtSecret) {
-  throw new Error("JWT_SECRET must be configured before starting the application.");
+function getSecretKey(): Uint8Array {
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
+    throw new Error("JWT_SECRET environment variable must be configured.");
+  }
+  return new TextEncoder().encode(jwtSecret);
 }
-
-const secretKey = new TextEncoder().encode(jwtSecret);
 
 export interface SessionPayload {
   userId: string;
@@ -21,7 +22,7 @@ export async function signSessionToken(
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("2h")
-    .sign(secretKey);
+    .sign(getSecretKey());
 }
 
 export async function getCurrentUser(): Promise<SessionPayload | null> {
@@ -29,6 +30,7 @@ export async function getCurrentUser(): Promise<SessionPayload | null> {
   const token = cookieStore.get("auth_token")?.value;
   if (!token) return null;
 
+  const secretKey = getSecretKey();
   try {
     const { payload } = await jwtVerify(token, secretKey);
     return {
