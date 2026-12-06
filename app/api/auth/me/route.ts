@@ -1,7 +1,10 @@
-﻿import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/security";
+import { NextResponse } from "next/server";
+import { getSession } from "@/lib/security";
 
 export async function GET() {
-  const user = await getCurrentUser();
-  return NextResponse.json({ user });
+  const session = await getSession();
+  return NextResponse.json(
+    session ?? { user: null, remainingMs: 0 },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

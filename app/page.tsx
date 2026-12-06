@@ -5,13 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import ProjectCard, { ProjectItem } from "@/components/ProjectCard";
 import CommentSection from "@/components/CommentSection";
 import AuthModal from "@/components/AuthModal";
-import SecCat from "@/components/SecCat";
-
-interface UserSession {
-  userId: string;
-  username: string;
-  role: "user" | "admin";
-}
+import { LogoutButton, useSession } from "@/components/SessionProvider";
 
 interface NoticeItem {
   _id: string;
@@ -22,7 +16,7 @@ interface NoticeItem {
 }
 
 export default function HomePage() {
-  const [user, setUser] = useState<UserSession | null>(null);
+  const { user, sessionError, refreshSession } = useSession();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [dataError, setDataError] = useState("");
 
@@ -49,18 +43,15 @@ export default function HomePage() {
 
   const fetchAllData = useCallback(async () => {
     try {
-      const [meRes, projRes, noticeRes] = await Promise.all([
-        fetch("/api/auth/me"),
+      const [projRes, noticeRes] = await Promise.all([
         fetch("/api/projects"),
         fetch("/api/notices"),
       ]);
-      const [meData, projData, noticeData] = await Promise.all([
-        meRes.json(),
+      const [projData, noticeData] = await Promise.all([
         projRes.json(),
         noticeRes.json(),
       ]);
 
-      setUser(meData.user ?? null);
       const errors: string[] = [];
 
       if (projRes.ok && projData.success && Array.isArray(projData.data)) {
@@ -84,20 +75,6 @@ export default function HomePage() {
   useEffect(() => {
     void fetchAllData();
   }, [fetchAllData]);
-
-  const handleLogout = useCallback(async () => {
-    try {
-      const res = await fetch("/api/auth/logout", { method: "POST" });
-      if (!res.ok) {
-        setDataError("로그아웃에 실패했습니다. 다시 시도해 주세요.");
-        return;
-      }
-      setUser(null);
-      setDataError("");
-    } catch {
-      setDataError("로그아웃 중 서버 연결 오류가 발생했습니다.");
-    }
-  }, []);
 
   const handleAddProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,13 +185,7 @@ export default function HomePage() {
                 <span className="hidden sm:inline-block rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
                   {isAdmin ? "● 관리자" : "● 회원"} · {user.username}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  className="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-200 hover:bg-slate-700"
-                >
-                  로그아웃
-                </button>
+                <LogoutButton />
               </>
             ) : (
               <button
@@ -230,9 +201,9 @@ export default function HomePage() {
       </nav>
 
       <main className="mx-auto max-w-5xl space-y-14 px-4 py-10 sm:px-6 sm:py-14">
-        {dataError && (
+        {(sessionError || dataError) && (
           <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">
-            {dataError}
+            {[sessionError, dataError].filter(Boolean).join(" ")}
           </p>
         )}
         <header className="space-y-4 border-b border-slate-800 pb-10">
@@ -244,7 +215,7 @@ export default function HomePage() {
           </h1>
           <p className="max-w-2xl text-sm sm:text-base leading-relaxed text-slate-400">
             강의 실습 프로젝트의 저장소 및 배포 링크, 공지사항, 로그인 기반 댓글
-            기능, 그리고 이탈 시 조용히 일어나 로그아웃을 누르는{" "}
+            기능, 그리고 10분간 활동이 없으면 조용히 일어나 로그아웃을 누르는{" "}
             <strong className="text-slate-200">Sec Cat</strong>이 적용된 웹
             서버입니다.
           </p>
@@ -482,11 +453,13 @@ export default function HomePage() {
       {showAuthModal && (
         <AuthModal
           onClose={() => setShowAuthModal(false)}
-          onSuccess={() => void fetchAllData()}
+          onSuccess={() => {
+            void refreshSession();
+            void fetchAllData();
+          }}
         />
       )}
 
-      <SecCat isLoggedIn={Boolean(user)} onForceLogout={handleLogout} />
     </div>
   );
 }
