@@ -159,6 +159,8 @@ export default function SecCat({ remainingMs, logoutButton, onIdleLogout }: SecC
     function handleBeforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = "";
+      // If the user stays on the page, finish the existing logout animation.
+      startLogout();
     }
 
     function handlePageHide(event: PageTransitionEvent) {
