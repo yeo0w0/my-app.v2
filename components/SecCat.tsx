@@ -1,101 +1,203 @@
-﻿"use client";
+"use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { SESSION_REQUEST_HEADERS } from "@/lib/session-policy";
+import styles from "./SecCat.module.css";
 
 interface SecCatProps {
-  isLoggedIn: boolean;
-  onForceLogout: () => Promise<void>;
+  remainingMs: number;
+  logoutButton: RefObject<HTMLButtonElement | null>;
+  onIdleLogout: () => void;
 }
 
-type CatPhase = "playing" | "rising" | "pressing" | "returning";
+const activityEvents = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"];
+const reportInterval = 5_000;
+const animationDuration = 3_000;
 
-export default function SecCat({ isLoggedIn, onForceLogout }: SecCatProps) {
-  const [phase, setPhase] = useState<CatPhase>("playing");
-  const runningRef = useRef(false);
-
-  const runLogoutRoutine = useCallback(async () => {
-    if (!isLoggedIn || runningRef.current) return;
-    runningRef.current = true;
-
-    // 1. 귀찮다는 듯 스르륵 일어남
-    setPhase("rising");
-    await new Promise((r) => setTimeout(r, 700));
-
-    // 2. 무심하게 로그아웃 처리
-    setPhase("pressing");
-    await onForceLogout();
-    await new Promise((r) => setTimeout(r, 600));
-
-    // 3. 다시 제자리로 복귀 후 조용히 놀기
-    setPhase("returning");
-    await new Promise((r) => setTimeout(r, 700));
-
-    setPhase("playing");
-    runningRef.current = false;
-  }, [isLoggedIn, onForceLogout]);
+export default function SecCat({ remainingMs, logoutButton, onIdleLogout }: SecCatProps) {
+  const cat = useRef<HTMLDivElement>(null);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    if (!isLoggedIn) {
-      runningRef.current = false;
-      setPhase("playing");
-      return;
+    let deadline = Date.now() + remainingMs;
+    let idleTimer: number | undefined;
+    let activityTimer: number | undefined;
+    let animationTimer: number | undefined;
+    let checkTimer: number | undefined;
+    let lastReport = -Infinity;
+    let animationStarted = false;
+    let checking = false;
+    let reporting = false;
+    let pendingActivity = false;
+    const controller = new AbortController();
+
+    function positionPaw() {
+      const sprite = cat.current;
+      const button = logoutButton.current;
+      if (!sprite || !button) return;
+
+      const origin = sprite.getBoundingClientRect();
+      const target = button.getBoundingClientRect();
+      const targetX = target.left + target.width / 2;
+      const faceRight = targetX > origin.left + origin.width / 2;
+      const pawX = origin.left + origin.width * (faceRight ? 0.8375 : 0.1625);
+      const pawY = origin.top + origin.height * 0.55;
+
+      sprite.style.setProperty("--travel-x", `${targetX - pawX}px`);
+      sprite.style.setProperty("--travel-y", `${target.top + target.height / 2 - pawY}px`);
+      sprite.style.setProperty("--facing", faceRight ? "-1" : "1");
     }
 
-    const handleMouseLeave = (e: MouseEvent) => {
-      if (e.clientY <= 4) {
-        void runLogoutRoutine();
-      }
-    };
+    function startLogout() {
+      if (animationStarted || controller.signal.aborted || document.hidden) return;
+      animationStarted = true;
+      window.clearTimeout(activityTimer);
+      positionPaw();
+      setLeaving(true);
+      animationTimer = window.setTimeout(() => {
+        const button = logoutButton.current;
+        if (button) button.click();
+        else onIdleLogout();
+      }, animationDuration);
+    }
 
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        void runLogoutRoutine();
-      }
-    };
+    function scheduleIdleCheck() {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(checkIdle, Math.max(0, deadline - Date.now()));
+    }
 
-    document.addEventListener("mouseleave", handleMouseLeave);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    async function checkIdle() {
+      if (checking || animationStarted || document.hidden) return;
+      if (Date.now() < deadline) {
+        scheduleIdleCheck();
+        return;
+      }
+
+      // Another tab can have extended this session since this tab last reported.
+      checking = true;
+      const checkedDeadline = deadline;
+      checkTimer = window.setTimeout(() => {
+        if (deadline === checkedDeadline) startLogout();
+      }, reportInterval);
+      try {
+        const response = await fetch("/api/auth/me", { signal: controller.signal });
+        if (!response.ok) throw new Error("Session check failed");
+        const session = await response.json();
+        if (controller.signal.aborted || animationStarted || deadline !== checkedDeadline) return;
+        if (session.user && session.remainingMs > 0) {
+          deadline = Date.now() + session.remainingMs;
+          scheduleIdleCheck();
+        } else {
+          startLogout();
+        }
+      } catch {
+        if (deadline === checkedDeadline) startLogout();
+      } finally {
+        window.clearTimeout(checkTimer);
+        checking = false;
+      }
+    }
+
+    async function reportActivity() {
+      if (reporting || !pendingActivity || animationStarted) return;
+      pendingActivity = false;
+      reporting = true;
+      lastReport = Date.now();
+
+      try {
+        const response = await fetch("/api/auth/activity", {
+          method: "POST",
+          headers: SESSION_REQUEST_HEADERS,
+          signal: controller.signal,
+        });
+        if (response.status === 401) {
+          deadline = Date.now();
+          void checkIdle();
+        } else if (response.ok) {
+          const { remainingMs: nextRemainingMs } = await response.json();
+          if (controller.signal.aborted || animationStarted) return;
+          deadline = Date.now() + nextRemainingMs;
+          scheduleIdleCheck();
+        }
+      } catch {
+        // The existing deadline still applies if the server cannot be reached.
+      } finally {
+        reporting = false;
+        if (!controller.signal.aborted && pendingActivity) queueActivityReport();
+      }
+    }
+
+    function queueActivityReport() {
+      window.clearTimeout(activityTimer);
+      activityTimer = window.setTimeout(
+        reportActivity,
+        Date.now() + reportInterval >= deadline
+          ? 0
+          : Math.max(0, reportInterval - (Date.now() - lastReport)),
+      );
+    }
+
+    function recordActivity(event: Event) {
+      if (!event.isTrusted || document.hidden || animationStarted) return;
+      if (Date.now() >= deadline) {
+        void checkIdle();
+        return;
+      }
+      if (pendingActivity) return;
+      pendingActivity = true;
+      queueActivityReport();
+    }
+
+    function handleVisibility() {
+      if (!document.hidden) void checkIdle();
+    }
+
+    function updateTarget() {
+      if (animationStarted) positionPaw();
+    }
+
+    function handlePageHide(event: PageTransitionEvent) {
+      if (event.persisted) return;
+      void fetch("/api/auth/logout", {
+        method: "POST",
+        headers: SESSION_REQUEST_HEADERS,
+        keepalive: true,
+      }).catch(() => {
+        // The server still expires sessions when the browser drops the request.
+      });
+    }
+
+    scheduleIdleCheck();
+    for (const event of activityEvents) {
+      window.addEventListener(event, recordActivity, { capture: true, passive: true });
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pageshow", handleVisibility);
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("resize", updateTarget);
+    window.addEventListener("scroll", updateTarget, { passive: true });
 
     return () => {
-      document.removeEventListener("mouseleave", handleMouseLeave);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      controller.abort();
+      window.clearTimeout(idleTimer);
+      window.clearTimeout(activityTimer);
+      window.clearTimeout(animationTimer);
+      window.clearTimeout(checkTimer);
+      for (const event of activityEvents) {
+        window.removeEventListener(event, recordActivity, true);
+      }
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pageshow", handleVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("resize", updateTarget);
+      window.removeEventListener("scroll", updateTarget);
     };
-  }, [isLoggedIn, runLogoutRoutine]);
-
-  if (!isLoggedIn && phase === "playing") return null;
-
-  const styleByPhase: Record<CatPhase, string> = {
-    playing: "translate-y-0 scale-100 opacity-90",
-    rising: "-translate-y-4 scale-105 opacity-100",
-    pressing: "-translate-y-6 scale-95 opacity-100",
-    returning: "translate-y-0 scale-100 opacity-90",
-  };
-
-  const iconByPhase: Record<CatPhase, string> = {
-    playing: "🧶🐈",
-    rising: "😒🐱",
-    pressing: "🐾🔘",
-    returning: "🐈‍⬛",
-  };
+  }, [remainingMs, logoutButton, onIdleLogout]);
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
-      {isLoggedIn && (
-        <button
-          type="button"
-          onClick={() => void runLogoutRoutine()}
-          className="rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-400 hover:border-slate-700 hover:text-slate-200 transition"
-          title="Sec Cat 이탈 로그아웃 동작 테스트"
-        >
-          Sec Cat 테스트
-        </button>
-      )}
-
-      <div
-        aria-label="Sec Cat"
-        className={`flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/95 text-3xl shadow-xl select-none transition-all duration-500 ${styleByPhase[phase]}`}
-      >
-        <span>{iconByPhase[phase]}</span>
+    <div ref={cat} className={styles.cat} data-leaving={leaving} aria-hidden="true">
+      <div className={styles.travel}>
+        <div className={styles.sprite} />
       </div>
     </div>
   );

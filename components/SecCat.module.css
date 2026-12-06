@@ -1,0 +1,69 @@
+.cat {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 60;
+  width: 100px;
+  height: 100px;
+  pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .cat {
+    width: 150px;
+    height: 150px;
+  }
+}
+
+.travel,
+.sprite {
+  width: 100%;
+  height: 100%;
+}
+
+.sprite {
+  background: url("/seccat.png") no-repeat;
+  background-size: 700% 100%;
+  image-rendering: pixelated;
+  transform: scaleX(var(--facing, 1));
+  animation: nap 4s step-end infinite;
+}
+
+.cat[data-leaving="true"] .travel {
+  animation: walk-to-button 3s linear both;
+}
+
+.cat[data-leaving="true"] .sprite {
+  animation: logout-poses 3s step-end both;
+}
+
+@keyframes nap {
+  0%, 88%, 100% { background-position-x: 0; }
+  78%, 94% { background-position-x: calc(100% / 6); }
+}
+
+@keyframes walk-to-button {
+  0%, 20% { transform: translate(0, 0); }
+  85%, 100% { transform: translate(var(--travel-x, 0px), var(--travel-y, 0px)); }
+}
+
+@keyframes logout-poses {
+  0% { background-position-x: 0; }
+  12% { background-position-x: calc(100% / 3); }
+  20%, 36%, 52%, 68% { background-position-x: 50%; }
+  28%, 44%, 60%, 76% { background-position-x: calc(200% / 3); }
+  85% { background-position-x: calc(500% / 6); }
+  96%, 100% { background-position-x: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sprite,
+  .cat[data-leaving="true"] .travel {
+    animation: none;
+  }
+
+  .cat[data-leaving="true"] .sprite {
+    animation: none;
+    background-position-x: calc(100% / 3);
+  }
+}

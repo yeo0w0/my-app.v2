@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { connectToDatabase } from "@/lib/db";
 import User from "@/models/User";
+import { SESSION_MAX_AGE } from "@/lib/session-policy";
 import {
   checkRateLimit,
   sanitizeString,
@@ -86,7 +87,7 @@ export async function POST(req: Request) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 2,
+      maxAge: SESSION_MAX_AGE,
     });
     return res;
   } catch (error) {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoutButton } from "@/components/SessionProvider";
 
 export default function AboutPage() {
   const focusAreas = [
@@ -44,6 +45,7 @@ export default function AboutPage() {
             <Link href="/about" className="text-indigo-400">
               자기소개
             </Link>
+            <LogoutButton />
           </div>
         </div>
       </nav>
