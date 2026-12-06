@@ -156,6 +156,11 @@ export default function SecCat({ remainingMs, logoutButton, onIdleLogout }: SecC
       if (animationStarted) positionPaw();
     }
 
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+
     function handlePageHide(event: PageTransitionEvent) {
       if (event.persisted) return;
       void fetch("/api/auth/logout", {
@@ -173,6 +178,7 @@ export default function SecCat({ remainingMs, logoutButton, onIdleLogout }: SecC
     }
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("pageshow", handleVisibility);
+    window.addEventListener("beforeunload", handleBeforeUnload);
     window.addEventListener("pagehide", handlePageHide);
     window.addEventListener("resize", updateTarget);
     window.addEventListener("scroll", updateTarget, { passive: true });
@@ -188,6 +194,7 @@ export default function SecCat({ remainingMs, logoutButton, onIdleLogout }: SecC
       }
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("pageshow", handleVisibility);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
       window.removeEventListener("pagehide", handlePageHide);
       window.removeEventListener("resize", updateTarget);
       window.removeEventListener("scroll", updateTarget);
