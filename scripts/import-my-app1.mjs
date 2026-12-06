@@ -23,6 +23,22 @@ const projects = [{
   "repoUrl": "https://github.com/yeo0w0/web-mid-fin",
   "demoUrl": "",
   "isLab": false
+}, {
+  "title": "DEV.LOG — 개인 개발 포트폴리오",
+  "description": "보안과 소프트웨어 개발 학습 과정 및 프로젝트를 기록하기 위해 제작한 반응형 개인 포트폴리오입니다. Next.js App Router와 TypeScript를 기반으로 소개, 기술 스택, 프로젝트 아카이브, 연락처 섹션과 분류 필터를 구현했습니다. MongoDB 프로젝트 조회 API와 Mongoose 모델을 구성했으며, 관리자 인증이 준비되기 전까지 생성 API를 비활성화했습니다. 메인 화면은 정적 프로젝트 데이터를 사용합니다.",
+  "techStack": [
+    "Next.js",
+    "React",
+    "TypeScript",
+    "CSS",
+    "MongoDB",
+    "Mongoose",
+    "Lucide React",
+    "Vercel"
+  ],
+  "repoUrl": "https://github.com/yeo0w0/security-portfolio",
+  "demoUrl": "https://security-portfolio-tau.vercel.app",
+  "isLab": false
 }];
 
 try {
